@@ -19,7 +19,6 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 
 // --- Database Connection ---
-// Corrected the port from 2017 to the default MongoDB port 27017
 const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/wekend-news';
 
 mongoose.connect(MONGO_URI)
@@ -34,14 +33,37 @@ app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
 app.use(express.static('public'));
 
-// Define the trending topics for today
-const trendingTopics = [
-    "State Assembly Elections",
-    "Digital India Act",
-    "GST Council Meeting",
-    "Infrastructure Projects",
-    "Farmers Protest"
+// --- Automatic Daily Trending Topics ---
+
+// A master list of potential political topics. You can expand this list.
+const masterTopicList = [
+    "State Assembly Elections", "Digital India Act", "GST Council Meeting",
+    "Infrastructure Projects", "Farmers Protest", "Foreign Policy",
+    "Defence Acquisitions", "Unemployment Data", "Economic Growth",
+    "Education Policy", "Healthcare Reforms", "Environmental Regulations",
+    "Parliament Session", "Supreme Court Rulings", "Data Privacy Bill"
 ];
+
+// Function to get a deterministic, daily-changing list of topics
+function getDailyTrendingTopics(count = 5) {
+    const today = new Date().toISOString().slice(0, 10); // YYYY-MM-DD format
+    
+    // Create a simple "seeded" random number generator based on the date
+    let seed = 0;
+    for (let i = 0; i < today.length; i++) {
+        seed += today.charCodeAt(i);
+    }
+    const seededRandom = () => {
+        const x = Math.sin(seed++) * 10000;
+        return x - Math.floor(x);
+    };
+
+    // Shuffle the master list using the seeded random function
+    const shuffled = [...masterTopicList].sort(() => 0.5 - seededRandom());
+
+    // Return the first 'count' topics
+    return shuffled.slice(0, count);
+}
 
 
 // --- Routes ---
@@ -66,11 +88,11 @@ const fetchNewsFromAPI = async (topic, pageToken) => {
     };
 };
 
-// Route for the initial page load (defaults to "India politics")
-app.get('/news', async (req, res) => {
+// Route for the initial page load
+app.get('/', async (req, res) => {
     try {
         const data = await fetchNewsFromAPI("India politics", null);
-        // Pass the trendingTopics array to the template
+        const trendingTopics = getDailyTrendingTopics(); // Get today's topics
         res.render('news', { ...data, error: null, trendingTopics });
     } catch (error) {
         console.error('Error fetching initial news:', error.message);
@@ -78,11 +100,11 @@ app.get('/news', async (req, res) => {
         if (error.response?.status) {
              userMessage = `Failed to load news. Service responded with status ${error.response.status}.`;
         }
-        res.status(500).render('news', { articles: [], error: userMessage, nextPage: null, trendingTopics: [] });
+        res.status(500).render('news', { articles: [], error: userMessage, nextPage: null, trendingTopics: getDailyTrendingTopics() });
     }
 });
 
-// API endpoint to fetch news for topic filtering and infinite scroll
+// API endpoint for filtering and infinite scroll
 app.get('/api/news', async (req, res) => {
     const { page, topic } = req.query;
     try {
